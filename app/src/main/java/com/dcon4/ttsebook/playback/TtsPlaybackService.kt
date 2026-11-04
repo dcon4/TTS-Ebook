@@ -252,6 +252,7 @@ class TtsPlaybackService : Service() {
     }
 
     fun resume() {
+        DebugLogger.log(TAG, "Resume: chapter=$currentChapterIndex para=$currentParagraphIndex")
         if (paragraphs.isEmpty() || currentParagraphIndex >= paragraphs.size) return
         requestAudioFocus()
         isPlaying = true
@@ -270,6 +271,7 @@ class TtsPlaybackService : Service() {
     }
 
     fun pause() {
+        DebugLogger.log(TAG, "Pause: chapter=$currentChapterIndex para=$currentParagraphIndex")
         isPlaying = false
         ttsManager.stop()
         abandonAudioFocus()
@@ -391,6 +393,7 @@ class TtsPlaybackService : Service() {
     }
 
     private fun handleUtteranceDone(utteranceId: String) {
+        if (!isPlaying) return
         val pattern = Regex("book_.+_ch(\\d+)_p(\\d+)_chunk_(\\d+)")
         val match = pattern.find(utteranceId)
         if (match != null) {
