@@ -18,6 +18,7 @@ object PlaybackTextChunker {
     }
 
     private fun String.withArtificialSentenceEnding(): String {
-        return if (lastOrNull() in charArrayOf('.', '!', '?')) "$this " else "$this. "
+        val last = lastOrNull()
+        return if (last == '.' || last == '!' || last == '?') "$this " else "$this. "
     }
 }
