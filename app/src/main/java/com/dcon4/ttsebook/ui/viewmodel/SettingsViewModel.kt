@@ -34,6 +34,11 @@ class SettingsViewModel @Inject constructor(
         private const val KEY_SHOW_PDF_PAGES = "show_pdf_pages"
         private const val KEY_SHOW_EMBEDDED_IMAGES = "show_embedded_images"
         private const val KEY_PAUSE_ON_VOLUME_ZERO = "pause_on_volume_zero"
+        private const val KEY_SPLIT_LONG_SENTENCES = "split_long_sentences_enabled"
+        private const val KEY_SPLIT_LONG_SENTENCE_WORDS = "split_long_sentence_words"
+        const val DEFAULT_SPLIT_WORDS = 100
+        const val MIN_SPLIT_WORDS = 10
+        const val MAX_SPLIT_WORDS = 500
     }
 
     private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -77,6 +82,17 @@ class SettingsViewModel @Inject constructor(
         prefs.getBoolean(KEY_PAUSE_ON_VOLUME_ZERO, true)
     )
     val pauseOnVolumeZero: StateFlow<Boolean> = _pauseOnVolumeZero.asStateFlow()
+
+    private val _splitLongSentences = MutableStateFlow(
+        prefs.getBoolean(KEY_SPLIT_LONG_SENTENCES, false)
+    )
+    val splitLongSentences: StateFlow<Boolean> = _splitLongSentences.asStateFlow()
+
+    private val _splitLongSentenceWords = MutableStateFlow(
+        prefs.getInt(KEY_SPLIT_LONG_SENTENCE_WORDS, DEFAULT_SPLIT_WORDS)
+            .coerceIn(MIN_SPLIT_WORDS, MAX_SPLIT_WORDS)
+    )
+    val splitLongSentenceWords: StateFlow<Int> = _splitLongSentenceWords.asStateFlow()
 
     init {
         loadTtsSettings()
@@ -161,6 +177,34 @@ class SettingsViewModel @Inject constructor(
         ).setAction(com.dcon4.ttsebook.playback.TtsPlaybackService.ACTION_UPDATE_SETTINGS)
         getApplication<android.app.Application>().startService(intent)
         DebugLogger.verbose("SettingsViewModel", "Pause on volume zero toggled to $newValue")
+    }
+
+    fun toggleSplitLongSentences() {
+        val newValue = !_splitLongSentences.value
+        _splitLongSentences.value = newValue
+        prefs.edit().putBoolean(KEY_SPLIT_LONG_SENTENCES, newValue).apply()
+        notifySettingsChanged()
+        DebugLogger.verbose("SettingsViewModel", "Split long sentences toggled to $newValue")
+    }
+
+    fun updateSplitLongSentenceWords(words: Int) {
+        _splitLongSentenceWords.value = words.coerceIn(MIN_SPLIT_WORDS, MAX_SPLIT_WORDS)
+    }
+
+    fun saveSplitLongSentenceWords() {
+        val value = _splitLongSentenceWords.value
+        prefs.edit().putInt(KEY_SPLIT_LONG_SENTENCE_WORDS, value).apply()
+        notifySettingsChanged()
+        DebugLogger.verbose("SettingsViewModel", "Split long sentence words set to $value")
+    }
+
+    private fun notifySettingsChanged() {
+        getApplication<Application>().startService(
+            android.content.Intent(
+                getApplication(),
+                com.dcon4.ttsebook.playback.TtsPlaybackService::class.java
+            ).setAction(com.dcon4.ttsebook.playback.TtsPlaybackService.ACTION_UPDATE_SETTINGS)
+        )
     }
 
     fun getShareLogIntent(): Intent? {

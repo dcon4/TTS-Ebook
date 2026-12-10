@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.dcon4.ttsebook.ui.viewmodel.SettingsViewModel
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -35,6 +36,8 @@ fun SettingsScreen(
     val showPdfPages by viewModel.showPdfPages.collectAsState()
     val showEmbeddedImages by viewModel.showEmbeddedImages.collectAsState()
     val pauseOnVolumeZero by viewModel.pauseOnVolumeZero.collectAsState()
+    val splitLongSentences by viewModel.splitLongSentences.collectAsState()
+    val splitLongSentenceWords by viewModel.splitLongSentenceWords.collectAsState()
 
     var showDebugDialog by remember { mutableStateOf(false) }
     var showEngineDialog by remember { mutableStateOf(false) }
@@ -194,6 +197,55 @@ fun SettingsScreen(
                             modifier = Modifier.semantics {
                                 contentDescription = "Toggle pause when volume is zero"
                             }
+                        )
+                    }
+                }
+            }
+
+            item {
+                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Split long sentences", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    text = if (splitLongSentences) "Enabled" else "Disabled",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = splitLongSentences,
+                                onCheckedChange = { viewModel.toggleSplitLongSentences() },
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Toggle split long sentences"
+                                }
+                            )
+                        }
+                        Text(
+                            text = "Creates shorter spoken blocks so pause and resume repeat less text.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Slider(
+                            value = splitLongSentenceWords.toFloat(),
+                            onValueChange = { viewModel.updateSplitLongSentenceWords(it.roundToInt()) },
+                            onValueChangeFinished = { viewModel.saveSplitLongSentenceWords() },
+                            valueRange = SettingsViewModel.MIN_SPLIT_WORDS.toFloat()..SettingsViewModel.MAX_SPLIT_WORDS.toFloat(),
+                            steps = 48,
+                            enabled = splitLongSentences,
+                            modifier = Modifier.semantics {
+                                contentDescription = "Split long sentences every $splitLongSentenceWords words"
+                            }
+                        )
+                        Text(
+                            text = "Every $splitLongSentenceWords words",
+                            style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }

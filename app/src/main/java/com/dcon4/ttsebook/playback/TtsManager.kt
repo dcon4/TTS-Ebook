@@ -112,13 +112,19 @@ class TtsManager @Inject constructor(
     }
 
     fun speakChunked(text: String, baseId: String, onChunkDone: ((String) -> Unit)? = null): Int {
-        if (!ttsReady) return TextToSpeech.ERROR
         val chunks = chunkText(text).filter { it.isNotBlank() }
+        return speakChunks(chunks, baseId, 0)
+    }
+
+    fun speakChunks(chunks: List<String>, baseId: String, startChunk: Int = 0): Int {
+        if (!ttsReady) return TextToSpeech.ERROR
         if (chunks.isEmpty()) return TextToSpeech.SUCCESS
+        val safeStart = startChunk.coerceIn(0, chunks.lastIndex)
         var result = TextToSpeech.SUCCESS
         chunks.forEachIndexed { index, chunk ->
+            if (index < safeStart) return@forEachIndexed
             val utteranceId = "${baseId}_chunk_$index"
-            val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val queueMode = if (index == safeStart) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
             val res = tts?.speak(chunk, queueMode, null, utteranceId) ?: TextToSpeech.ERROR
             if (res == TextToSpeech.ERROR) result = TextToSpeech.ERROR
         }

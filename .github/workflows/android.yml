@@ -44,6 +44,9 @@ jobs:
       - name: Print signing config
         run: ./gradlew :app:signingReport
 
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest
+
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 

@@ -104,6 +104,9 @@ class TtsPlaybackService : Service() {
     private var pendingJump: Pair<Int, Int>? = null
     private var pauseOnVolumeZero = true
     private var volumeReceiverRegistered = false
+    private var currentChunks: List<String> = emptyList()
+    private var currentChunkIndex = 0
+    private var currentChunkBaseId: String? = null
 
     private val volumeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -180,6 +183,7 @@ class TtsPlaybackService : Service() {
                             this@TtsPlaybackService.currentParagraphIndex =
                                 (pending?.second ?: intent.getIntExtra("startParagraph", 0))
                                     .coerceIn(0, paragraphs.lastIndex.coerceAtLeast(0))
+                            resetCurrentChunks()
                             resume()
                         } catch (e: Throwable) {
                             DebugLogger.logException(TAG, "Play action failed", e)
@@ -237,6 +241,7 @@ class TtsPlaybackService : Service() {
         this.currentChapterIndex = startChapter.coerceIn(0, chapters.lastIndex.coerceAtLeast(0))
         loadChapterParagraphs()
         currentParagraphIndex = startParagraph.coerceIn(0, paragraphs.lastIndex.coerceAtLeast(0))
+        resetCurrentChunks()
         broadcastPosition()
         DebugLogger.log(TAG, "Set book: $title chapter=$currentChapterIndex para=$currentParagraphIndex")
     }
@@ -252,7 +257,10 @@ class TtsPlaybackService : Service() {
     }
 
     fun resume() {
-        DebugLogger.log(TAG, "Resume: chapter=$currentChapterIndex para=$currentParagraphIndex")
+        DebugLogger.log(
+            TAG,
+            "Resume: chapter=$currentChapterIndex para=$currentParagraphIndex chunk=$currentChunkIndex/${currentChunks.size}"
+        )
         if (paragraphs.isEmpty() || currentParagraphIndex >= paragraphs.size) return
         requestAudioFocus()
         isPlaying = true
@@ -271,7 +279,10 @@ class TtsPlaybackService : Service() {
     }
 
     fun pause() {
-        DebugLogger.log(TAG, "Pause: chapter=$currentChapterIndex para=$currentParagraphIndex")
+        DebugLogger.log(
+            TAG,
+            "Pause: chapter=$currentChapterIndex para=$currentParagraphIndex chunk=$currentChunkIndex/${currentChunks.size}"
+        )
         isPlaying = false
         ttsManager.stop()
         abandonAudioFocus()
@@ -288,6 +299,7 @@ class TtsPlaybackService : Service() {
     fun nextParagraph() {
         if (currentParagraphIndex < paragraphs.lastIndex) {
             currentParagraphIndex++
+            resetCurrentChunks()
             if (isPlaying) speakCurrent()
             broadcastPosition()
             updateNotification()
@@ -297,6 +309,7 @@ class TtsPlaybackService : Service() {
             currentChapterIndex++
             loadChapterParagraphs()
             currentParagraphIndex = 0
+            resetCurrentChunks()
             if (isPlaying) speakCurrent()
             broadcastPosition()
             updateNotification()
@@ -308,6 +321,7 @@ class TtsPlaybackService : Service() {
     fun prevParagraph() {
         if (currentParagraphIndex > 0) {
             currentParagraphIndex--
+            resetCurrentChunks()
             if (isPlaying) speakCurrent()
             broadcastPosition()
             updateNotification()
@@ -317,6 +331,7 @@ class TtsPlaybackService : Service() {
             currentChapterIndex--
             loadChapterParagraphs()
             currentParagraphIndex = paragraphs.lastIndex
+            resetCurrentChunks()
             if (isPlaying) speakCurrent()
             broadcastPosition()
             updateNotification()
@@ -330,6 +345,7 @@ class TtsPlaybackService : Service() {
             currentChapterIndex++
             loadChapterParagraphs()
             currentParagraphIndex = 0
+            resetCurrentChunks()
             if (isPlaying) speakCurrent()
             broadcastPosition()
             updateNotification()
@@ -343,6 +359,7 @@ class TtsPlaybackService : Service() {
             currentChapterIndex--
             loadChapterParagraphs()
             currentParagraphIndex = 0
+            resetCurrentChunks()
             if (isPlaying) speakCurrent()
             broadcastPosition()
             updateNotification()
@@ -360,6 +377,7 @@ class TtsPlaybackService : Service() {
         currentChapterIndex = chapterIndex.coerceIn(0, chapters.lastIndex.coerceAtLeast(0))
         loadChapterParagraphs()
         currentParagraphIndex = paragraphIndex.coerceIn(0, paragraphs.lastIndex.coerceAtLeast(0))
+        resetCurrentChunks()
         if (isPlaying) speakCurrent()
         broadcastPosition()
         updateNotification()
@@ -377,9 +395,47 @@ class TtsPlaybackService : Service() {
             nextParagraph()
             return
         }
-        ttsManager.speakChunked(text, "book_${bookId}_ch${currentChapterIndex}_p${currentParagraphIndex}")
+        val baseId = "book_${bookId}_ch${currentChapterIndex}_p${currentParagraphIndex}"
+        if (currentChunkBaseId != baseId || currentChunks.isEmpty()) {
+            currentChunkIndex = 0
+            currentChunks = buildPlaybackChunks(text)
+            currentChunkBaseId = baseId
+            DebugLogger.log(
+                TAG,
+                "Prepared $baseId: ${currentChunks.size} chunk(s), start=0"
+            )
+        }
+        if (currentChunks.isEmpty()) {
+            nextParagraph()
+            return
+        }
+        val start = currentChunkIndex.coerceIn(0, currentChunks.lastIndex)
+        DebugLogger.log(
+            TAG,
+            "Speak $baseId from chunk $start of ${currentChunks.size}"
+        )
+        ttsManager.speakChunks(currentChunks, baseId, start)
         hasPendingChunks = true
         updateMediaSession()
+    }
+
+    private fun buildPlaybackChunks(text: String): List<String> {
+        val prefs = getSharedPreferences("ttsebook_settings", Context.MODE_PRIVATE)
+        val enabled = prefs.getBoolean("split_long_sentences_enabled", false)
+        if (!enabled) {
+            return ttsManager.chunkText(text).filter { it.isNotBlank() }
+        }
+        val maxWords = prefs.getInt("split_long_sentence_words", 100).coerceIn(10, 500)
+        return PlaybackTextChunker
+            .splitIntoWordBlocks(text, maxWords)
+            .flatMap { ttsManager.chunkText(it) }
+            .filter { it.isNotBlank() }
+    }
+
+    private fun resetCurrentChunks() {
+        currentChunks = emptyList()
+        currentChunkIndex = 0
+        currentChunkBaseId = null
     }
 
     private fun loadChapterParagraphs() {
@@ -394,34 +450,33 @@ class TtsPlaybackService : Service() {
 
     private fun handleUtteranceDone(utteranceId: String) {
         if (!isPlaying) return
-        val pattern = Regex("book_.+_ch(\\d+)_p(\\d+)_chunk_(\\d+)")
-        val match = pattern.find(utteranceId)
-        if (match != null) {
-            val chapIndex = match.groupValues[1].toIntOrNull() ?: -1
-            val paraIndex = match.groupValues[2].toIntOrNull() ?: -1
-            val chunkIndex = match.groupValues[3].toIntOrNull() ?: 0
-            if (chapIndex != currentChapterIndex || paraIndex != currentParagraphIndex) {
-                return
-            }
-            val chunkCount = ttsManager.chunkText(paragraphs.getOrElse(currentParagraphIndex) { "" }).size
-            if (chunkIndex >= chunkCount - 1) {
-                autoAdvance()
-            }
+        val baseId = currentChunkBaseId ?: return
+        val prefix = "${baseId}_chunk_"
+        if (!utteranceId.startsWith(prefix)) return
+        val chunkIndex = utteranceId.removePrefix(prefix).toIntOrNull() ?: return
+        if (chunkIndex !in currentChunks.indices) return
+        if (chunkIndex == currentChunks.lastIndex) {
+            autoAdvance()
+        } else if (chunkIndex >= currentChunkIndex) {
+            currentChunkIndex = chunkIndex + 1
         }
     }
 
     private fun autoAdvance() {
         if (currentParagraphIndex < paragraphs.lastIndex) {
             currentParagraphIndex++
+            resetCurrentChunks()
             if (isPlaying) speakCurrent()
             savePosition()
         } else if (currentChapterIndex < chapters.lastIndex) {
             currentChapterIndex++
             loadChapterParagraphs()
             currentParagraphIndex = 0
+            resetCurrentChunks()
             if (isPlaying) speakCurrent()
             savePosition()
         } else {
+            resetCurrentChunks()
             pause()
         }
         broadcastPosition()
