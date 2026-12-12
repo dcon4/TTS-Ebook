@@ -274,12 +274,11 @@ fun ReaderScreen(
                     Text("No content available", style = MaterialTheme.typography.bodyLarge)
                 }
             } else {
-                SelectionContainer {
+                SelectionContainer(modifier = Modifier.weight(1f)) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f)
                             .padding(horizontal = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
