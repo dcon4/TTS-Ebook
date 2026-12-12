@@ -14,7 +14,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
@@ -24,6 +27,7 @@ class SearchViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val searchEngine = BooleanSearchEngine()
+    private val searchMutex = Mutex()
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
@@ -34,13 +38,16 @@ class SearchViewModel @Inject constructor(
     private val _isSearching = MutableStateFlow(false)
     val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
 
+    @Volatile
     private var chapters: List<EbookChapter> = emptyList()
     private var searchJob: Job? = null
 
     fun loadBook(bookId: String) {
         viewModelScope.launch {
             val entity = bookRepository.getBook(bookId) ?: return@launch
-            val ebook = bookRepository.loadBook(entity.filePath) ?: return@launch
+            val ebook = withContext(Dispatchers.IO) {
+                bookRepository.loadBook(entity.filePath)
+            } ?: return@launch
             chapters = ebook.chapters
             DebugLogger.log("SearchViewModel", "Search book loaded: ${chapters.size} chapters")
         }
@@ -49,10 +56,6 @@ class SearchViewModel @Inject constructor(
     fun search(query: String) {
         _query.value = query
         searchJob?.cancel()
-        DebugLogger.log(
-            "SearchViewModel",
-            "search() enqueue '$query' chapters=${chapters.size}"
-        )
         if (query.isBlank() || chapters.isEmpty()) {
             _results.value = emptyList()
             _isSearching.value = false
@@ -62,22 +65,17 @@ class SearchViewModel @Inject constructor(
             delay(SEARCH_DEBOUNCE_MS)
             _isSearching.value = true
             try {
-                DebugLogger.log("SearchViewModel", "search() engine start '$query'")
                 val distinct = withContext(Dispatchers.Default) {
-                    val found = searchEngine.search(query, chapters)
-                    found.distinctBy { it.chapterIndex to it.paragraphIndex }
+                    searchMutex.withLock {
+                        val found = searchEngine.search(query, chapters) { isActive }
+                        found.distinctBy { it.chapterIndex to it.paragraphIndex }
+                    }
                 }
-                DebugLogger.log(
-                    "SearchViewModel",
-                    "search() engine done '$query' distinct=${distinct.size}"
-                )
                 if (_query.value != query) return@launch
                 _results.value = distinct
-                val first = distinct.firstOrNull()
                 DebugLogger.log(
                     "SearchViewModel",
-                    "Query '$query' -> ${distinct.size} results" +
-                        (first?.let { ", first=${it.chapterTitle} ch${it.chapterIndex} p${it.paragraphIndex}" } ?: "")
+                    "Query '$query' -> ${distinct.size} results"
                 )
             } catch (e: Throwable) {
                 if (e is kotlinx.coroutines.CancellationException) throw e

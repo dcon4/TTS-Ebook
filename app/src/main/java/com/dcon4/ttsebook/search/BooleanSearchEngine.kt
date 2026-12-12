@@ -12,17 +12,23 @@ data class SearchResult(
 
 class BooleanSearchEngine {
 
-    fun search(query: String, chapters: List<EbookChapter>): List<SearchResult> {
+    fun search(
+        query: String,
+        chapters: List<EbookChapter>,
+        shouldContinue: () -> Boolean = { true }
+    ): List<SearchResult> {
         if (query.isBlank() || chapters.isEmpty()) return emptyList()
         val tokens = tokenize(query)
         val results = mutableListOf<SearchResult>()
         for ((ci, chapter) in chapters.withIndex()) {
+            if (!shouldContinue()) return emptyList()
             val content = chapter.content
             val paragraphs = content.split(Regex("\\n\\s*\\n"))
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
             val sentenceBounds = sentenceBounds(content)
             for ((pi, paragraph) in paragraphs.withIndex()) {
+                if ((pi and 0x1F) == 0 && !shouldContinue()) return emptyList()
                 if (evaluate(tokens, paragraph.lowercase())) {
                     val snippet = buildSnippet(paragraph, 120)
                     val relevance = computeRelevance(query, paragraph)
