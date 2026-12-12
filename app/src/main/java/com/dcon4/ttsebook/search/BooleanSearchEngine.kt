@@ -29,18 +29,18 @@ class BooleanSearchEngine {
             val sentenceBounds = sentenceBounds(content)
             for ((pi, paragraph) in paragraphs.withIndex()) {
                 if ((pi and 0x1F) == 0 && !shouldContinue()) return emptyList()
-                if (evaluate(tokens, paragraph.lowercase())) {
-                    val snippet = buildSnippet(paragraph, 120)
+                val lowerPara = paragraph.lowercase()
+                if (evaluate(tokens, lowerPara)) {
+                    val matchOffset = tokens.firstNotNullOfOrNull { token ->
+                        when (token.type) {
+                            TokenType.WORD, TokenType.PHRASE -> lowerPara.indexOf(token.value).takeIf { it >= 0 }
+                            else -> null
+                        }
+                    } ?: 0
+                    val snippet = buildSnippet(paragraph, matchOffset, SNIPPET_LENGTH)
                     val relevance = computeRelevance(query, paragraph)
                     val pStart = content.indexOf(paragraph)
                     val sentenceIndex = if (pStart >= 0) {
-                        val lowerPara = paragraph.lowercase()
-                        val matchOffset = tokens.firstNotNullOfOrNull { token ->
-                            when (token.type) {
-                                TokenType.WORD, TokenType.PHRASE -> lowerPara.indexOf(token.value).takeIf { it >= 0 }
-                                else -> null
-                            }
-                        } ?: 0
                         val absPos = pStart + matchOffset
                         sentenceBounds.indexOfFirst { absPos >= it.first && absPos < it.second }
                             .coerceAtLeast(0)
@@ -159,10 +159,25 @@ class BooleanSearchEngine {
         }
     }
 
-    private fun buildSnippet(text: String, maxLen: Int): String {
+    private fun buildSnippet(text: String, matchIndex: Int, maxLen: Int): String {
         if (text.length <= maxLen) return text
-        val half = maxLen / 2
-        return "..." + text.takeLast(half).takeLast(half) + "..."
+
+        var start = (matchIndex - maxLen / 2).coerceAtLeast(0)
+        var end = (start + maxLen).coerceAtMost(text.length)
+        start = (end - maxLen).coerceAtLeast(0)
+
+        if (start > 0) {
+            val space = text.indexOf(' ', start)
+            if (space in start until end) start = space + 1
+        }
+        if (end < text.length) {
+            val space = text.lastIndexOf(' ', end - 1)
+            if (space > start) end = space
+        }
+
+        val prefix = if (start > 0) "... " else ""
+        val suffix = if (end < text.length) " ..." else ""
+        return prefix + text.substring(start, end).trim() + suffix
     }
 
     private fun computeRelevance(query: String, text: String): Float {
@@ -170,5 +185,9 @@ class BooleanSearchEngine {
         val words = query.lowercase().split(Regex("\\s+")).filter { it !in setOf("and", "or", "not") }
         val matchCount = words.count { lower.contains(it) }
         return matchCount.toFloat() / words.size.toFloat().coerceAtLeast(1f)
+    }
+
+    private companion object {
+        const val SNIPPET_LENGTH = 260
     }
 }

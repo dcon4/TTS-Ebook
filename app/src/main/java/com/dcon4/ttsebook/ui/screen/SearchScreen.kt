@@ -133,7 +133,7 @@ private fun SearchResultItem(
             Text(
                 text = result.snippet,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 3,
+                maxLines = 5,
                 overflow = TextOverflow.Ellipsis
             )
         }
