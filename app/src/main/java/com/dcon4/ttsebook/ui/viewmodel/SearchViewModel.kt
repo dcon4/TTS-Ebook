@@ -49,6 +49,10 @@ class SearchViewModel @Inject constructor(
     fun search(query: String) {
         _query.value = query
         searchJob?.cancel()
+        DebugLogger.log(
+            "SearchViewModel",
+            "search() enqueue '$query' chapters=${chapters.size}"
+        )
         if (query.isBlank() || chapters.isEmpty()) {
             _results.value = emptyList()
             _isSearching.value = false
@@ -58,11 +62,16 @@ class SearchViewModel @Inject constructor(
             delay(SEARCH_DEBOUNCE_MS)
             _isSearching.value = true
             try {
-                val found = withContext(Dispatchers.Default) {
-                    searchEngine.search(query, chapters)
+                DebugLogger.log("SearchViewModel", "search() engine start '$query'")
+                val distinct = withContext(Dispatchers.Default) {
+                    val found = searchEngine.search(query, chapters)
+                    found.distinctBy { it.chapterIndex to it.paragraphIndex }
                 }
+                DebugLogger.log(
+                    "SearchViewModel",
+                    "search() engine done '$query' distinct=${distinct.size}"
+                )
                 if (_query.value != query) return@launch
-                val distinct = found.distinctBy { it.chapterIndex to it.paragraphIndex }
                 _results.value = distinct
                 val first = distinct.firstOrNull()
                 DebugLogger.log(

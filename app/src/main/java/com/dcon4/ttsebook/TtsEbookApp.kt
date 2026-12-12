@@ -33,12 +33,21 @@ class TtsEbookApp : Application() {
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
-                val sw = java.io.StringWriter()
-                val pw = java.io.PrintWriter(sw)
-                throwable.printStackTrace(pw)
-                DebugLogger.log("TtsEbookApp", "Uncaught ${throwable.javaClass.simpleName} on ${thread.name}: ${throwable.message}")
-                DebugLogger.log("TtsEbookApp", sw.toString().take(8000))
-            } catch (_: Exception) {}
+                DebugLogger.log(
+                    "TtsEbookApp",
+                    "Uncaught ${throwable.javaClass.name}: ${throwable.message} on ${thread.name}"
+                )
+                var cause: Throwable? = throwable
+                var depth = 0
+                while (cause != null && depth < 8) {
+                    DebugLogger.log("TtsEbookApp", "Caused by ${cause.javaClass.name}: ${cause.message}")
+                    cause.stackTrace.take(20).forEach { frame ->
+                        DebugLogger.log("TtsEbookApp", "    at $frame")
+                    }
+                    cause = cause.cause
+                    depth++
+                }
+            } catch (_: Throwable) {}
             defaultHandler?.uncaughtException(thread, throwable)
         }
         PDFBoxResourceLoader.init(this)
