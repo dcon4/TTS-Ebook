@@ -8,10 +8,14 @@ import com.dcon4.ttsebook.search.BooleanSearchEngine
 import com.dcon4.ttsebook.search.SearchResult
 import com.dcon4.ttsebook.debug.DebugLogger
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @HiltViewModel
@@ -31,6 +35,7 @@ class SearchViewModel @Inject constructor(
     val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
 
     private var chapters: List<EbookChapter> = emptyList()
+    private var searchJob: Job? = null
 
     fun loadBook(bookId: String) {
         viewModelScope.launch {
@@ -43,21 +48,34 @@ class SearchViewModel @Inject constructor(
 
     fun search(query: String) {
         _query.value = query
+        searchJob?.cancel()
         if (query.isBlank() || chapters.isEmpty()) {
             _results.value = emptyList()
+            _isSearching.value = false
             return
         }
-        viewModelScope.launch {
+        searchJob = viewModelScope.launch {
+            delay(SEARCH_DEBOUNCE_MS)
             _isSearching.value = true
-            val found = searchEngine.search(query, chapters)
-            _results.value = found
-            _isSearching.value = false
-            val first = found.firstOrNull()
-            DebugLogger.log(
-                "SearchViewModel",
-                "Query '$query' -> ${found.size} results" +
-                    (first?.let { ", first=${it.chapterTitle} ch${it.chapterIndex} p${it.paragraphIndex}" } ?: "")
-            )
+            try {
+                val found = withContext(Dispatchers.Default) {
+                    searchEngine.search(query, chapters)
+                }
+                if (_query.value != query) return@launch
+                _results.value = found
+                val first = found.firstOrNull()
+                DebugLogger.log(
+                    "SearchViewModel",
+                    "Query '$query' -> ${found.size} results" +
+                        (first?.let { ", first=${it.chapterTitle} ch${it.chapterIndex} p${it.paragraphIndex}" } ?: "")
+                )
+            } finally {
+                if (_query.value == query) _isSearching.value = false
+            }
         }
+    }
+
+    companion object {
+        private const val SEARCH_DEBOUNCE_MS = 300L
     }
 }
