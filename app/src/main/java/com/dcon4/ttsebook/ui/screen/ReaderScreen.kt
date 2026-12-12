@@ -274,78 +274,78 @@ fun ReaderScreen(
                     Text("No content available", style = MaterialTheme.typography.bodyLarge)
                 }
             } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    itemsIndexed(items) { index, item ->
-                        when (item) {
-                            is ReaderItem.Picture -> Image(
-                                bitmap = item.image.bitmap.asImageBitmap(),
-                                contentDescription = item.image.label.ifBlank { "Picture" },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp)
-                                    .clickable {
-                                        ZoomImageHolder.set(item.image.bitmap)
-                                        onNavigateToZoomImage()
-                                    }
-                                    .semantics {
-                                        contentDescription =
-                                            "Picture: ${item.image.label.ifBlank { "unnamed" }}"
-                                    },
-                                contentScale = ContentScale.FillWidth
-                            )
-                            is ReaderItem.Paragraph -> {
-                            val linkStyles = TextLinkStyles(
-                                style = SpanStyle(
-                                    color = MaterialTheme.colorScheme.primary,
-                                    textDecoration = TextDecoration.Underline
-                                )
-                            )
-                            val annotatedText = remember(item.text, item.links) {
-                                buildAnnotatedString {
-                                    append(item.text)
-                                    item.links.forEach { link ->
-                                        if (link.end > link.start && link.end <= item.text.length) {
-                                            addLink(
-                                                LinkAnnotation.Clickable(
-                                                    tag = link.href,
-                                                    styles = linkStyles,
-                                                    linkInteractionListener = { _ ->
-                                                        viewModel.openLink(link.href, link.targetChapterIndex)
-                                                    }
-                                                ),
-                                                link.start,
-                                                link.end
-                                            )
+                SelectionContainer {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        itemsIndexed(items) { index, item ->
+                            when (item) {
+                                is ReaderItem.Picture -> Image(
+                                    bitmap = item.image.bitmap.asImageBitmap(),
+                                    contentDescription = item.image.label.ifBlank { "Picture" },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp)
+                                        .clickable {
+                                            ZoomImageHolder.set(item.image.bitmap)
+                                            onNavigateToZoomImage()
                                         }
-                                    }
-                                }
-                            }
-                            Surface(
-                                color = if (item.sentenceIndex == currentParagraphIndex)
-                                    MaterialTheme.colorScheme.primaryContainer
-                                else Color.Transparent,
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { viewModel.tapToSpeak(item.sentenceIndex) }
-                            ) {
-                                SelectionContainer {
-                                    Text(
-                                        text = annotatedText,
-                                        modifier = Modifier.padding(12.dp),
-                                        style = MaterialTheme.typography.bodyLarge.copy(
-                                            lineHeight = 28.sp
+                                        .semantics {
+                                            contentDescription =
+                                                "Picture: ${item.image.label.ifBlank { "unnamed" }}"
+                                        },
+                                    contentScale = ContentScale.FillWidth
+                                )
+                                is ReaderItem.Paragraph -> {
+                                    val linkStyles = TextLinkStyles(
+                                        style = SpanStyle(
+                                            color = MaterialTheme.colorScheme.primary,
+                                            textDecoration = TextDecoration.Underline
                                         )
                                     )
+                                    val annotatedText = remember(item.text, item.links) {
+                                        buildAnnotatedString {
+                                            append(item.text)
+                                            item.links.forEach { link ->
+                                                if (link.end > link.start && link.end <= item.text.length) {
+                                                    addLink(
+                                                        LinkAnnotation.Clickable(
+                                                            tag = link.href,
+                                                            styles = linkStyles,
+                                                            linkInteractionListener = { _ ->
+                                                                viewModel.openLink(link.href, link.targetChapterIndex)
+                                                            }
+                                                        ),
+                                                        link.start,
+                                                        link.end
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Surface(
+                                        color = if (item.sentenceIndex == currentParagraphIndex)
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        else Color.Transparent,
+                                        shape = MaterialTheme.shapes.small,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = { viewModel.tapToSpeak(item.sentenceIndex) }
+                                    ) {
+                                        Text(
+                                            text = annotatedText,
+                                            modifier = Modifier.padding(12.dp),
+                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                lineHeight = 28.sp
+                                            )
+                                        )
+                                    }
                                 }
                             }
-                        }
                         }
                     }
                 }
