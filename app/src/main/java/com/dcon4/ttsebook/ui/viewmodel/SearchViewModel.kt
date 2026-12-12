@@ -62,13 +62,17 @@ class SearchViewModel @Inject constructor(
                     searchEngine.search(query, chapters)
                 }
                 if (_query.value != query) return@launch
-                _results.value = found
-                val first = found.firstOrNull()
+                val distinct = found.distinctBy { it.chapterIndex to it.paragraphIndex }
+                _results.value = distinct
+                val first = distinct.firstOrNull()
                 DebugLogger.log(
                     "SearchViewModel",
-                    "Query '$query' -> ${found.size} results" +
+                    "Query '$query' -> ${distinct.size} results" +
                         (first?.let { ", first=${it.chapterTitle} ch${it.chapterIndex} p${it.paragraphIndex}" } ?: "")
                 )
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                DebugLogger.logException("SearchViewModel", "Search failed for '$query'", e)
             } finally {
                 if (_query.value == query) _isSearching.value = false
             }

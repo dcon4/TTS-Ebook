@@ -3,7 +3,7 @@ package com.dcon4.ttsebook.ui.screen
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -99,7 +99,9 @@ fun SearchScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(results, key = { "${it.chapterIndex}_${it.paragraphIndex}" }) { result ->
+                    itemsIndexed(results, key = { index, result ->
+                        "${result.chapterIndex}_${result.paragraphIndex}_$index"
+                    }) { _, result ->
                         SearchResultItem(
                             result = result,
                             onClick = { onResultSelected(result.chapterIndex, result.paragraphIndex) }

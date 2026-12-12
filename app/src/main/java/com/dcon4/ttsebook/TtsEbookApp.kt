@@ -37,7 +37,7 @@ class TtsEbookApp : Application() {
                 val pw = java.io.PrintWriter(sw)
                 throwable.printStackTrace(pw)
                 DebugLogger.log("TtsEbookApp", "Uncaught ${throwable.javaClass.simpleName} on ${thread.name}: ${throwable.message}")
-                DebugLogger.log("TtsEbookApp", sw.toString().take(2000))
+                DebugLogger.log("TtsEbookApp", sw.toString().take(8000))
             } catch (_: Exception) {}
             defaultHandler?.uncaughtException(thread, throwable)
         }
