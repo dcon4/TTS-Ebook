@@ -353,6 +353,12 @@ fun ReaderScreen(
     }
 
     if (showChapterDialog) {
+        val chapterListState = rememberLazyListState()
+        LaunchedEffect(Unit) {
+            if (currentChapterIndex in chapters.indices) {
+                chapterListState.scrollToItem(currentChapterIndex)
+            }
+        }
         AlertDialog(
             onDismissRequest = { showChapterDialog = false },
             title = { Text("Chapters") },
@@ -360,7 +366,10 @@ fun ReaderScreen(
                 if (chapters.isEmpty()) {
                     Text("No chapters available")
                 } else {
-                    LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
+                    LazyColumn(
+                        state = chapterListState,
+                        modifier = Modifier.heightIn(max = 400.dp)
+                    ) {
                         itemsIndexed(chapters) { index, chapter ->
                             Surface(
                                 color = if (index == currentChapterIndex)
