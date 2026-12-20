@@ -353,12 +353,11 @@ fun ReaderScreen(
     }
 
     if (showChapterDialog) {
-        val chapterListState = rememberLazyListState()
-        LaunchedEffect(Unit) {
-            if (currentChapterIndex in chapters.indices) {
-                chapterListState.scrollToItem(currentChapterIndex)
-            }
-        }
+        val initialChapterIndex = if (currentChapterIndex in chapters.indices)
+            (currentChapterIndex - 3).coerceAtLeast(0) else 0
+        val chapterListState = rememberLazyListState(
+            initialFirstVisibleItemIndex = initialChapterIndex
+        )
         AlertDialog(
             onDismissRequest = { showChapterDialog = false },
             title = { Text("Chapters") },
