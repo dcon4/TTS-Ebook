@@ -31,12 +31,7 @@ class BooleanSearchEngine {
                 if ((pi and 0x1F) == 0 && !shouldContinue()) return emptyList()
                 val lowerPara = paragraph.lowercase()
                 if (evaluate(tokens, lowerPara)) {
-                    val matchOffset = tokens.firstNotNullOfOrNull { token ->
-                        when (token.type) {
-                            TokenType.WORD, TokenType.PHRASE -> lowerPara.indexOf(token.value).takeIf { it >= 0 }
-                            else -> null
-                        }
-                    } ?: 0
+                    val matchOffset = findMatchOffset(lowerPara, tokens)
                     val snippet = buildSnippet(paragraph, matchOffset, SNIPPET_LENGTH)
                     val relevance = computeRelevance(query, paragraph)
                     val pStart = content.indexOf(paragraph)
@@ -159,20 +154,60 @@ class BooleanSearchEngine {
         }
     }
 
+    private fun findMatchOffset(lowerPara: String, tokens: List<Token>): Int {
+        val terms = positiveTerms(tokens)
+        if (terms.isEmpty()) return 0
+        val occurrences = terms.flatMap { term ->
+            generateSequence(lowerPara.indexOf(term).takeIf { it >= 0 }) { prev ->
+                lowerPara.indexOf(term, prev + 1).takeIf { it >= 0 }
+            }.toList()
+        }
+        if (occurrences.isEmpty()) return 0
+        val window = SNIPPET_LENGTH / 2
+        return occurrences.maxWithOrNull(
+            compareBy<Int> { offset ->
+                val from = (offset - window).coerceAtLeast(0)
+                terms.count { term ->
+                    val idx = lowerPara.indexOf(term, from)
+                    idx >= 0 && idx <= offset + window
+                }
+            }.thenByDescending { it }
+        ) ?: occurrences.first()
+    }
+
+    private fun positiveTerms(tokens: List<Token>): List<String> {
+        val terms = mutableListOf<String>()
+        var skipNext = false
+        for (token in tokens) {
+            if (skipNext) {
+                skipNext = false
+                continue
+            }
+            when (token.type) {
+                TokenType.NOT -> skipNext = true
+                TokenType.PHRASE -> terms.add(token.value)
+                TokenType.WORD -> terms.add(token.value)
+                else -> {}
+            }
+        }
+        return terms.filter { it.isNotBlank() }.distinct()
+    }
+
     private fun buildSnippet(text: String, matchIndex: Int, maxLen: Int): String {
         if (text.length <= maxLen) return text
 
-        var start = (matchIndex - maxLen / 2).coerceAtLeast(0)
+        val match = matchIndex.coerceIn(0, text.length - 1)
+        var start = (match - maxLen / 2).coerceAtLeast(0)
         var end = (start + maxLen).coerceAtMost(text.length)
         start = (end - maxLen).coerceAtLeast(0)
 
         if (start > 0) {
             val space = text.indexOf(' ', start)
-            if (space in start until end) start = space + 1
+            if (space in start until match) start = space + 1
         }
         if (end < text.length) {
             val space = text.lastIndexOf(' ', end - 1)
-            if (space > start) end = space
+            if (space > match) end = space
         }
 
         val prefix = if (start > 0) "... " else ""
@@ -188,6 +223,6 @@ class BooleanSearchEngine {
     }
 
     private companion object {
-        const val SNIPPET_LENGTH = 260
+        const val SNIPPET_LENGTH = 160
     }
 }
