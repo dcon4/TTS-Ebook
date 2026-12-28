@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
@@ -74,6 +75,7 @@ fun ReaderScreen(
     val chapterImages by viewModel.chapterImages.collectAsState()
     val listState = rememberLazyListState()
     val context = LocalContext.current
+    val emptyLineHeight = with(LocalDensity.current) { 28.sp.toDp() }
 
     var showDebugDialog by remember { mutableStateOf(false) }
     var showChapterDialog by remember { mutableStateOf(false) }
@@ -317,7 +319,7 @@ fun ReaderScreen(
                                         Column(modifier = Modifier.padding(12.dp)) {
                                             item.blocks.forEachIndexed { blockIndex, block ->
                                                 if (blockIndex > 0) {
-                                                    Spacer(Modifier.height(28.sp))
+                                                    Spacer(Modifier.height(emptyLineHeight))
                                                 }
                                                 val annotatedText = remember(block.text, block.links) {
                                                     buildAnnotatedString {
