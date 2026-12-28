@@ -32,7 +32,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.dcon4.ttsebook.BuildConfig
 import com.dcon4.ttsebook.debug.DebugLogger
 import com.dcon4.ttsebook.ui.viewmodel.ChapterImageUi
-import com.dcon4.ttsebook.ui.viewmodel.LinkSpanUi
+import com.dcon4.ttsebook.ui.viewmodel.ReaderBlock
 import com.dcon4.ttsebook.ui.viewmodel.ReaderViewModel
 import com.dcon4.ttsebook.ui.viewmodel.ZoomImageHolder
 import java.text.SimpleDateFormat
@@ -41,9 +41,8 @@ import java.util.Locale
 
 private sealed class ReaderItem {
     data class Paragraph(
-        val text: String,
         val sentenceIndex: Int,
-        val links: List<LinkSpanUi>
+        val blocks: List<ReaderBlock>
     ) : ReaderItem()
     data class Picture(val image: ChapterImageUi) : ReaderItem()
 }
@@ -66,7 +65,7 @@ fun ReaderScreen(
     val currentParagraphIndex by viewModel.currentParagraphIndex.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
     val paragraphs by viewModel.paragraphs.collectAsState()
-    val paragraphLinks by viewModel.paragraphLinks.collectAsState()
+    val blocks by viewModel.blocks.collectAsState()
     val paragraphCount by viewModel.paragraphCount.collectAsState()
     val chapters by viewModel.chapters.collectAsState()
     val bookFormat by viewModel.bookFormat.collectAsState()
@@ -79,17 +78,17 @@ fun ReaderScreen(
     var showDebugDialog by remember { mutableStateOf(false) }
     var showChapterDialog by remember { mutableStateOf(false) }
 
-    val items = remember(paragraphs, paragraphLinks, chapterImages) {
+    val items = remember(paragraphs, blocks, chapterImages) {
         val list = mutableListOf<ReaderItem>()
         paragraphs.forEachIndexed { index, text ->
             chapterImages.filter { it.anchorParagraphIndex == index }.forEach {
                 list.add(ReaderItem.Picture(it))
             }
+            val sentenceBlocks = blocks.getOrNull(index).orEmpty()
             list.add(
                 ReaderItem.Paragraph(
-                    text = text,
                     sentenceIndex = index,
-                    links = paragraphLinks.getOrNull(index) ?: emptyList()
+                    blocks = sentenceBlocks.ifEmpty { listOf(ReaderBlock(text, emptyList())) }
                 )
             )
         }
@@ -307,26 +306,6 @@ fun ReaderScreen(
                                             textDecoration = TextDecoration.Underline
                                         )
                                     )
-                                    val annotatedText = remember(item.text, item.links) {
-                                        buildAnnotatedString {
-                                            append(item.text)
-                                            item.links.forEach { link ->
-                                                if (link.end > link.start && link.end <= item.text.length) {
-                                                    addLink(
-                                                        LinkAnnotation.Clickable(
-                                                            tag = link.href,
-                                                            styles = linkStyles,
-                                                            linkInteractionListener = { _ ->
-                                                                viewModel.openLink(link.href, link.targetChapterIndex)
-                                                            }
-                                                        ),
-                                                        link.start,
-                                                        link.end
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
                                     Surface(
                                         color = if (item.sentenceIndex == currentParagraphIndex)
                                             MaterialTheme.colorScheme.primaryContainer
@@ -335,13 +314,39 @@ fun ReaderScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         onClick = { viewModel.tapToSpeak(item.sentenceIndex) }
                                     ) {
-                                        Text(
-                                            text = annotatedText,
-                                            modifier = Modifier.padding(12.dp),
-                                            style = MaterialTheme.typography.bodyLarge.copy(
-                                                lineHeight = 28.sp
-                                            )
-                                        )
+                                        Column(modifier = Modifier.padding(12.dp)) {
+                                            item.blocks.forEachIndexed { blockIndex, block ->
+                                                if (blockIndex > 0) {
+                                                    Spacer(Modifier.height(28.sp))
+                                                }
+                                                val annotatedText = remember(block.text, block.links) {
+                                                    buildAnnotatedString {
+                                                        append(block.text)
+                                                        block.links.forEach { link ->
+                                                            if (link.end > link.start && link.end <= block.text.length) {
+                                                                addLink(
+                                                                    LinkAnnotation.Clickable(
+                                                                        tag = link.href,
+                                                                        styles = linkStyles,
+                                                                        linkInteractionListener = { _ ->
+                                                                            viewModel.openLink(link.href, link.targetChapterIndex)
+                                                                        }
+                                                                    ),
+                                                                    link.start,
+                                                                    link.end
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Text(
+                                                    text = annotatedText,
+                                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                                        lineHeight = 28.sp
+                                                    )
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

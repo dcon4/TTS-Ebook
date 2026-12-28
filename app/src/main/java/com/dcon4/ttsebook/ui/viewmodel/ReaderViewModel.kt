@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -42,6 +43,17 @@ data class LinkSpanUi(
     val targetChapterIndex: Int
 )
 
+data class ReaderBlock(
+    val text: String,
+    val links: List<LinkSpanUi>
+)
+
+private data class ChapterDisplay(
+    val sentences: List<String>,
+    val links: List<List<LinkSpanUi>>,
+    val blocks: List<List<ReaderBlock>>
+)
+
 @HiltViewModel
 class ReaderViewModel @Inject constructor(
     application: Application,
@@ -54,6 +66,11 @@ class ReaderViewModel @Inject constructor(
         private const val PREFS_NAME = "ttsebook_settings"
         private const val KEY_SHOW_PDF_PAGES = "show_pdf_pages"
         private const val KEY_SHOW_EMBEDDED_IMAGES = "show_embedded_images"
+        private const val KEY_SPLIT_LONG_SENTENCES = "split_long_sentences_enabled"
+        private const val KEY_SPLIT_LONG_SENTENCE_WORDS = "split_long_sentence_words"
+        private const val DEFAULT_SPLIT_WORDS = 100
+        private const val MIN_SPLIT_WORDS = 10
+        private const val MAX_SPLIT_WORDS = 500
         private const val PDF_RENDER_SCALE = 1.5f
         private const val PDF_PAGE_CACHE_SIZE = 3
     }
@@ -76,6 +93,9 @@ class ReaderViewModel @Inject constructor(
     private val _paragraphLinks = MutableStateFlow<List<List<LinkSpanUi>>>(emptyList())
     val paragraphLinks: StateFlow<List<List<LinkSpanUi>>> = _paragraphLinks.asStateFlow()
 
+    private val _blocks = MutableStateFlow<List<List<ReaderBlock>>>(emptyList())
+    val blocks: StateFlow<List<List<ReaderBlock>>> = _blocks.asStateFlow()
+
     private val _paragraphCount = MutableStateFlow(0)
     val paragraphCount: StateFlow<Int> = _paragraphCount.asStateFlow()
 
@@ -97,10 +117,22 @@ class ReaderViewModel @Inject constructor(
     private val _chapterImages = MutableStateFlow<List<ChapterImageUi>>(emptyList())
     val chapterImages: StateFlow<List<ChapterImageUi>> = _chapterImages.asStateFlow()
 
+    private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == KEY_SPLIT_LONG_SENTENCES || key == KEY_SPLIT_LONG_SENTENCE_WORDS) {
+            if (_currentBook.value != null) updateParagraphs()
+        }
+    }
+
     private var showPdfPages = true
     private var showEmbeddedImages = true
     private var lastHandledChapter = -1
     private val pdfPageCache = LinkedHashMap<Int, Bitmap>()
+
+    init {
+        prefs.registerOnSharedPreferenceChangeListener(prefsListener)
+    }
 
     var bookEntity: BookEntity? = null
         private set
@@ -113,9 +145,9 @@ class ReaderViewModel @Inject constructor(
         return starts
     }
 
-    private fun computeChapterTextAndLinks(book: EbookBook?, chapterIndex: Int): Pair<List<String>, List<List<LinkSpanUi>>> {
+    private fun computeChapterDisplay(book: EbookBook?, chapterIndex: Int): ChapterDisplay {
         val chapter = book?.chapters?.getOrNull(chapterIndex)
-        if (chapter == null) return emptyList<String>() to emptyList<List<LinkSpanUi>>()
+        if (chapter == null) return ChapterDisplay(emptyList(), emptyList(), emptyList())
         val text = pronunciationRepository.applyTo(chapter.content)
         val starts = sentenceStartOffsets(text)
         val sentences = mutableListOf<String>()
@@ -149,17 +181,77 @@ class ReaderViewModel @Inject constructor(
                 }
             }
         }
-        return sentences to perSentence
+        val splitEnabled = prefs.getBoolean(KEY_SPLIT_LONG_SENTENCES, false)
+        val maxWords = prefs.getInt(KEY_SPLIT_LONG_SENTENCE_WORDS, DEFAULT_SPLIT_WORDS)
+            .coerceIn(MIN_SPLIT_WORDS, MAX_SPLIT_WORDS)
+        val blocks = buildBlocks(sentences, perSentence, splitEnabled, maxWords)
+        return ChapterDisplay(sentences, perSentence, blocks)
+    }
+
+    private fun buildBlocks(
+        sentences: List<String>,
+        links: List<List<LinkSpanUi>>,
+        splitEnabled: Boolean,
+        maxWords: Int
+    ): List<List<ReaderBlock>> {
+        if (!splitEnabled) {
+            return sentences.mapIndexed { index, sentence ->
+                listOf(ReaderBlock(sentence, links.getOrNull(index).orEmpty()))
+            }
+        }
+        return sentences.mapIndexed { index, sentence ->
+            val sentenceLinks = links.getOrNull(index).orEmpty()
+            val words = Regex("\\S+").findAll(sentence).map { it.range }.toList()
+            if (words.size <= maxWords) {
+                return@mapIndexed listOf(ReaderBlock(sentence, sentenceLinks))
+            }
+            val blocks = mutableListOf<ReaderBlock>()
+            var wordStart = 0
+            while (wordStart < words.size) {
+                val wordEnd = minOf(wordStart + maxWords, words.size)
+                val chunkWords = words.subList(wordStart, wordEnd)
+                val blockText = chunkWords.joinToString(" ") { range ->
+                    sentence.substring(range.first, range.last + 1)
+                }
+                val wordOffsets = IntArray(chunkWords.size)
+                var pos = 0
+                chunkWords.forEachIndexed { j, range ->
+                    wordOffsets[j] = pos
+                    pos += (range.last - range.first + 1) + 1
+                }
+                val blockLinks = mutableListOf<LinkSpanUi>()
+                for (link in sentenceLinks) {
+                    var first = -1
+                    var last = -1
+                    for (j in chunkWords.indices) {
+                        val range = chunkWords[j]
+                        if (range.last + 1 > link.start && range.first < link.end) {
+                            if (first < 0) first = j
+                            last = j
+                        }
+                    }
+                    if (first >= 0) {
+                        val relStart = wordOffsets[first]
+                        val relEnd = wordOffsets[last] + (chunkWords[last].last - chunkWords[last].first + 1)
+                        blockLinks.add(LinkSpanUi(relStart, relEnd, link.href, link.targetChapterIndex))
+                    }
+                }
+                blocks.add(ReaderBlock(blockText, blockLinks))
+                wordStart = wordEnd
+            }
+            blocks
+        }
     }
 
     fun updateParagraphs() {
         val book = _currentBook.value
         val ci = _currentChapterIndex.value
         viewModelScope.launch(Dispatchers.Default) {
-            val (list, links) = computeChapterTextAndLinks(book, ci)
-            _paragraphs.value = list
-            _paragraphCount.value = list.size
-            _paragraphLinks.value = links
+            val display = computeChapterDisplay(book, ci)
+            _paragraphs.value = display.sentences
+            _paragraphCount.value = display.sentences.size
+            _paragraphLinks.value = display.links
+            _blocks.value = display.blocks
         }
         handleChapterDisplay(ci)
     }
@@ -264,6 +356,7 @@ class ReaderViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
         if (receiverRegistered) {
             try {
                 getApplication<Application>().unregisterReceiver(positionReceiver)
@@ -315,14 +408,15 @@ class ReaderViewModel @Inject constructor(
                     _currentChapterIndex.value = pos?.chapterIndex ?: 0
                     _currentParagraphIndex.value = pos?.paragraphIndex ?: 0
                 }
-                val list = withContext(Dispatchers.Default) {
-                    computeChapterTextAndLinks(ebook, _currentChapterIndex.value)
+                val display = withContext(Dispatchers.Default) {
+                    computeChapterDisplay(ebook, _currentChapterIndex.value)
                 }
                 val t5 = System.currentTimeMillis()
-                DebugLogger.log(TAG, "loadBook: computeParagraphs ${t5-t4}ms size=${list.first.size}")
-                _paragraphs.value = list.first
-                _paragraphLinks.value = list.second
-                _paragraphCount.value = list.first.size
+                DebugLogger.log(TAG, "loadBook: computeParagraphs ${t5-t4}ms size=${display.sentences.size}")
+                _paragraphs.value = display.sentences
+                _paragraphLinks.value = display.links
+                _blocks.value = display.blocks
+                _paragraphCount.value = display.sentences.size
                 handleChapterDisplay(_currentChapterIndex.value)
                 val intent = Intent(getApplication(), TtsPlaybackService::class.java).apply {
                     action = TtsPlaybackService.ACTION_PLAY
