@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dcon4.ttsebook.data.BookRepository
 import com.dcon4.ttsebook.data.EbookChapter
+import com.dcon4.ttsebook.data.PronunciationRepository
 import com.dcon4.ttsebook.search.BooleanSearchEngine
 import com.dcon4.ttsebook.search.SearchResult
 import com.dcon4.ttsebook.debug.DebugLogger
@@ -23,7 +24,8 @@ import javax.inject.Inject
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
-    private val bookRepository: BookRepository
+    private val bookRepository: BookRepository,
+    private val pronunciationRepository: PronunciationRepository
 ) : ViewModel() {
 
     private val searchEngine = BooleanSearchEngine()
@@ -48,7 +50,9 @@ class SearchViewModel @Inject constructor(
             val ebook = withContext(Dispatchers.IO) {
                 bookRepository.loadBook(entity.filePath)
             } ?: return@launch
-            chapters = ebook.chapters
+            chapters = ebook.chapters.map { chapter ->
+                chapter.copy(content = pronunciationRepository.applyTo(chapter.content))
+            }
             DebugLogger.log("SearchViewModel", "Search book loaded: ${chapters.size} chapters")
         }
     }

@@ -23,25 +23,20 @@ class BooleanSearchEngine {
         for ((ci, chapter) in chapters.withIndex()) {
             if (!shouldContinue()) return emptyList()
             val content = chapter.content
-            val paragraphs = content.split(Regex("\\n\\s*\\n"))
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
+            val paragraphs = paragraphSpans(content)
             val sentenceBounds = sentenceBounds(content)
-            for ((pi, paragraph) in paragraphs.withIndex()) {
+            for ((pi, paragraphSpan) in paragraphs.withIndex()) {
                 if ((pi and 0x1F) == 0 && !shouldContinue()) return emptyList()
+                val paragraph = paragraphSpan.text
                 val lowerPara = paragraph.lowercase()
                 if (evaluate(tokens, lowerPara)) {
                     val matchOffset = findMatchOffset(lowerPara, tokens)
                     val snippet = buildSnippet(paragraph, matchOffset, SNIPPET_LENGTH)
                     val relevance = computeRelevance(query, paragraph)
-                    val pStart = content.indexOf(paragraph)
-                    val sentenceIndex = if (pStart >= 0) {
-                        val absPos = pStart + matchOffset
-                        sentenceBounds.indexOfFirst { absPos >= it.first && absPos < it.second }
-                            .coerceAtLeast(0)
-                    } else {
-                        0
-                    }
+                    val absPos = paragraphSpan.start + matchOffset
+                    val sentenceIndex = sentenceBounds
+                        .indexOfFirst { absPos >= it.first && absPos < it.second }
+                        .coerceAtLeast(0)
                     results.add(
                         SearchResult(
                             chapterIndex = ci,
@@ -55,6 +50,30 @@ class BooleanSearchEngine {
             }
         }
         return results.sortedByDescending { it.relevance }
+    }
+
+    private data class ParagraphSpan(val text: String, val start: Int)
+
+    private fun paragraphSpans(content: String): List<ParagraphSpan> {
+        val spans = mutableListOf<ParagraphSpan>()
+        val separator = Regex("\\n\\s*\\n")
+        var segmentStart = 0
+        fun addSegment(from: Int, to: Int) {
+            if (to <= from) return
+            val raw = content.substring(from, to)
+            val first = raw.indexOfFirst { !it.isWhitespace() }
+            if (first < 0) return
+            val last = raw.indexOfLast { !it.isWhitespace() } + 1
+            spans.add(ParagraphSpan(raw.substring(first, last), from + first))
+        }
+        for (m in separator.findAll(content)) {
+            addSegment(segmentStart, m.range.first)
+            segmentStart = m.range.last + 1
+        }
+        if (segmentStart < content.length) {
+            addSegment(segmentStart, content.length)
+        }
+        return spans
     }
 
     private fun sentenceBounds(content: String): List<Pair<Int, Int>> {

@@ -72,4 +72,13 @@ class BooleanSearchEngineTest {
         assertTrue(result.snippet.contains("cat"))
         assertTrue(result.snippet.contains("dog"))
     }
+
+    @Test
+    fun `result paragraph index points to the sentence containing the match`() {
+        val content = "First sentence. Second sentence.\n\nThird sentence. " +
+            "The match needle sits here. Fifth sentence."
+        val result = searchIn(content, "needle")
+
+        assertEquals(3, result.paragraphIndex)
+    }
 }
