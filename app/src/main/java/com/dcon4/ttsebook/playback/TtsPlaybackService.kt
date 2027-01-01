@@ -27,8 +27,6 @@ import androidx.media.app.NotificationCompat as MediaNotificationCompat
 import com.dcon4.ttsebook.MainActivity
 import com.dcon4.ttsebook.R
 import com.dcon4.ttsebook.data.EbookChapter
-import com.dcon4.ttsebook.data.PositionEntity
-import com.dcon4.ttsebook.data.PositionDao
 import com.dcon4.ttsebook.data.BookmarkDao
 import com.dcon4.ttsebook.data.BookmarkEntity
 import com.dcon4.ttsebook.debug.DebugLogger
@@ -76,7 +74,6 @@ class TtsPlaybackService : Service() {
     @Inject lateinit var ttsManager: TtsManager
     @Inject lateinit var bookRepository: com.dcon4.ttsebook.data.BookRepository
     @Inject lateinit var pronunciationRepository: com.dcon4.ttsebook.data.PronunciationRepository
-    @Inject lateinit var positionDao: PositionDao
     @Inject lateinit var bookmarkDao: BookmarkDao
 
     private lateinit var notificationManager: NotificationManager
@@ -498,13 +495,11 @@ class TtsPlaybackService : Service() {
         if (bookId.isBlank()) return
         val chapterTitle = chapters.getOrNull(currentChapterIndex)?.title ?: ""
         GlobalScope.launch {
-            positionDao.upsertPosition(
-                PositionEntity(
-                    bookId = bookId,
-                    chapterIndex = currentChapterIndex,
-                    paragraphIndex = currentParagraphIndex,
-                    chapterTitle = chapterTitle
-                )
+            bookRepository.savePosition(
+                bookId = bookId,
+                chapterIndex = currentChapterIndex,
+                paragraphIndex = currentParagraphIndex,
+                chapterTitle = chapterTitle
             )
         }
     }

@@ -400,6 +400,8 @@ class ReaderViewModel @Inject constructor(
                 _currentBook.value = ebook
                 _chapters.value = ebook.chapters
                 _bookFormat.value = entity.format
+                bookRepository.touchLastOpened(ebook.id)
+                DebugLogger.log(TAG, "Updated last opened time for book ${ebook.id}")
                 if (initialChapterIndex >= 0 && initialParagraphIndex >= 0) {
                     _currentChapterIndex.value = initialChapterIndex
                     _currentParagraphIndex.value = initialParagraphIndex

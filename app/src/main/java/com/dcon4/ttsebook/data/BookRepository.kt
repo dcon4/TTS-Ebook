@@ -262,6 +262,10 @@ class BookRepository @Inject constructor(
                 chapterTitle = chapterTitle
             )
         )
+        touchLastOpened(bookId)
+    }
+
+    suspend fun touchLastOpened(bookId: String) {
         bookDao.upsertBook(
             bookDao.getBook(bookId)?.copy(lastOpenedAt = System.currentTimeMillis()) ?: return
         )
